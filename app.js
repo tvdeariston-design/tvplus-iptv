@@ -52,6 +52,203 @@ openPlayer = function(id) { const index = state.channels.findIndex((channel) => 
 closePlayer = function() { stopActiveStream(); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); $('#player-modal').classList.remove('open'); $('#player-modal').setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; renderRecent(); };
 function closePlayer() { playerRequestId += 1; if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); if (state.hls) state.hls.destroy(); state.hls = null; $('#video').pause(); $('#video').removeAttribute('src'); $('#video').load(); $('#player-modal').classList.remove('open'); $('#player-modal').setAttribute('aria-hidden','true'); document.body.style.overflow=''; renderRecent(); }
 connectStream = function(channel, retryCount = 0) { stopActiveStream(); const requestId = ++playerRequestId; const video = $('#video'); const message = $('#player-message'); let mediaRecovered = false; let playStarted = false; const current = () => requestId === playerRequestId; const clearTimer = () => { if (activeStreamTimeout) { clearTimeout(activeStreamTimeout); activeStreamTimeout = null; } if (activeStreamRetry) { clearTimeout(activeStreamRetry); activeStreamRetry = null; } }; const destroyHls = () => { if (state.hls) { state.hls.destroy(); state.hls = null; } }; const fail = (kind, detail = '') => { if (!current()) return; clearTimer(); destroyHls(); if ((kind === 'network' || kind === 'unavailable') && retryCount < PLAYER_MAX_RETRIES) { message.className = 'player-message'; message.innerHTML = playerMessage('A tentar novamente…', `${kind === 'network' ? 'Falha de rede.' : 'O stream não respondeu.'} Tentativa ${retryCount + 2} de ${PLAYER_MAX_RETRIES + 1}.`); activeStreamRetry = setTimeout(() => { if (current()) connectStream(channel, retryCount + 1); }, 1000); return; } const labels = { network: ['Falha de rede', 'A ligação ao fornecedor foi interrompida ou bloqueada.'], format: ['Formato incompatível', 'O browser não conseguiu descodificar uma faixa de vídeo.'], unavailable: ['Stream indisponível', 'O canal não entregou uma resposta reproduzível dentro do limite.'] }; const [title, explanation] = labels[kind] || labels.unavailable; message.className = 'player-message error'; message.innerHTML = playerMessage(title, `${explanation} ${detail}`, '<button class="ghost-button" id="retry-stream">Tentar novamente</button> <button class="ghost-button" id="next-stream">Mudar de canal</button>'); $('#retry-stream').onclick = () => connectStream(channel); $('#next-stream').onclick = () => stepChannel(1); }; const ready = () => { if (!current() || video.videoWidth < 2 || video.videoHeight < 2) return; clearTimer(); message.classList.add('hidden'); }; const startPlayback = () => { if (!current() || playStarted) return; playStarted = true; const promise = video.play(); if (promise?.catch) promise.catch((error) => { if (error?.name !== 'NotAllowedError') fail('network', error?.message || 'A reprodução foi recusada.'); }); }; video.onloadedmetadata = () => { ready(); if (!/\.m3u8/i.test(channel.url) || !state.hls) startPlayback(); }; video.onloadeddata = ready; video.oncanplay = ready; video.onplaying = ready; video.onerror = () => { const code = video.error?.code; fail(code === 3 ? 'format' : code === 2 ? 'network' : 'unavailable', video.error?.message || `MediaError ${code || 'desconhecido'}.`); }; message.className = 'player-message'; message.innerHTML = '<span class="player-spinner"></span><strong>A ligar ao canal…</strong><small>A negociar o manifesto e a primeira imagem.</small>'; activeStreamTimeout = setTimeout(() => fail('unavailable', `Timeout após ${PLAYER_TIMEOUT_MS / 1000}s.`), PLAYER_TIMEOUT_MS); if (/\.m3u8/i.test(channel.url) && window.Hls && Hls.isSupported()) { state.hls = new Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 30, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1, fragLoadingMaxRetry: 1 }); state.hls.on(Hls.Events.MEDIA_ATTACHED, () => { if (current() && state.hls) state.hls.loadSource(channel.url); }); state.hls.on(Hls.Events.MANIFEST_PARSED, startPlayback); state.hls.on(Hls.Events.ERROR, (_event, data) => { if (!current() || !data.fatal) return; if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) { mediaRecovered = true; state.hls.recoverMediaError(); return; } if (data.type === Hls.ErrorTypes.MEDIA_ERROR) fail('format', data.details || 'Erro de descodificação HLS.'); else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) fail('network', data.details || 'Erro de rede HLS.'); else fail('unavailable', data.details || 'Erro fatal HLS.'); }); state.hls.attachMedia(video); return; } if (/\.m3u8/i.test(channel.url) && video.canPlayType('application/vnd.apple.mpegurl')) { video.src = channel.url; video.load(); return; } if (/\.m3u8/i.test(channel.url)) { fail('format', 'HLS.js não está disponível e o browser não suporta HLS nativo.'); return; } video.src = channel.url; video.load(); startPlayback(); };
+/* Controlled stream sessions: a new load is allowed only after the previous
+   play() promise has settled. This block intentionally overrides the older
+   compatibility wrappers above without changing playlist URLs. */
+let tvplusActiveSession = null;
+let tvplusSessionSerial = 0;
+let tvplusSessionQueue = Promise.resolve();
+
+function tvplusTrace(session, event, details = {}) {
+  const payload = { session: session?.id ?? null, channel: session?.channel?.name ?? null, event, ...details };
+  console.debug('[TVPlus stream]', payload);
+  if (session) session.trace.push({ at: new Date().toISOString(), ...payload });
+}
+
+function tvplusDelay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+
+function tvplusErrorKind(error, detail = '') {
+  const name = error?.name || '';
+  const text = `${error?.message || ''} ${detail}`.toLowerCase();
+  if (name === 'AbortError' || /interrupted by a new load request|aborted by a new load/i.test(text)) return 'cancelled';
+  if (/pipeline_error_initialization_failed|codec|decode|demux|bufferaddcodec|unsupported|media_error/i.test(text)) return 'format';
+  if (name === 'NotAllowedError') return 'autoplay';
+  if (/network|timeout|manifest|fragload|levelload|404|403|5\d\d/i.test(text)) return 'network';
+  return 'unavailable';
+}
+
+function tvplusMessageFor(kind, detail) {
+  const messages = {
+    format: ['Codec/formato incompatível', 'O browser não conseguiu inicializar ou descodificar o vídeo. O fornecedor pode estar a entregar HEVC, áudio incompatível ou uma variante não suportada.'],
+    network: ['Falha de rede', 'A ligação ao fornecedor foi interrompida, bloqueada ou excedeu o tempo limite.'],
+    unavailable: ['Stream indisponível', 'O canal não entregou uma reprodução válida dentro do limite.'],
+    autoplay: ['Reprodução bloqueada', 'O browser bloqueou a reprodução automática. Usa o controlo Play do vídeo.']
+  };
+  const [title, explanation] = messages[kind] || messages.unavailable;
+  return [title, `${explanation}${detail ? ` ${detail}` : ''}`];
+}
+
+function tvplusClearSessionTimers(session) {
+  if (!session) return;
+  clearTimeout(session.timeout);
+  clearTimeout(session.retryTimer);
+  session.timeout = null;
+  session.retryTimer = null;
+}
+
+function tvplusDetachVideo(session) {
+  const video = $('#video');
+  if (!video || !session) return;
+  for (const [event, handler] of session.videoListeners) video.removeEventListener(event, handler);
+  session.videoListeners = [];
+  video.onplaying = null;
+  video.onerror = null;
+  video.onabort = null;
+  video.pause();
+  tvplusTrace(session, 'video.pause/cancel');
+}
+
+function tvplusCancelActiveSession(reason = 'switch') {
+  const session = tvplusActiveSession;
+  tvplusActiveSession = null;
+  playerRequestId += 1;
+  if (!session) return Promise.resolve();
+  session.cancelled = true;
+  tvplusClearSessionTimers(session);
+  tvplusTrace(session, 'session.cancel', { reason, playPending: session.playPending });
+  tvplusDetachVideo(session);
+  const pending = session.playPromise ? session.playPromise.catch(() => {}) : Promise.resolve();
+  return Promise.race([pending, tvplusDelay(500)]).then(() => {
+    if (session.hls) {
+      tvplusTrace(session, 'hls.destroy');
+      session.hls.destroy();
+      session.hls = null;
+    }
+    const video = $('#video');
+    if (video) {
+      video.removeAttribute('src');
+      tvplusTrace(session, 'video.load/cleanup');
+      video.load();
+    }
+  });
+}
+
+function tvplusShowStreamError(session, kind, detail = '') {
+  if (!session || session.cancelled) return;
+  const message = $('#player-message');
+  const [title, explanation] = tvplusMessageFor(kind, detail);
+  message.className = 'player-message error';
+  message.innerHTML = playerMessage(title, explanation, '<button class="ghost-button" id="retry-stream">Tentar novamente</button> <button class="ghost-button" id="next-stream">Mudar de canal</button>');
+  $('#retry-stream').onclick = () => connectStream(session.channel);
+  $('#next-stream').onclick = () => stepChannel(1);
+  tvplusTrace(session, 'session.error', { kind, detail });
+}
+
+function tvplusEndSession(session, kind, detail = '') {
+  if (!session || session.ended || session.cancelled) return;
+  session.ended = true;
+  tvplusClearSessionTimers(session);
+  if (kind === 'cancelled' || kind === 'autoplay') {
+    if (kind === 'autoplay') tvplusShowStreamError(session, kind, detail);
+    return;
+  }
+  const canRetry = (kind === 'network' || kind === 'unavailable') && session.retryCount < PLAYER_MAX_RETRIES;
+  if (canRetry) {
+    const attempt = session.retryCount + 2;
+    const message = $('#player-message');
+    message.className = 'player-message';
+    message.innerHTML = playerMessage('A tentar novamente…', `${kind === 'network' ? 'Falha de rede.' : 'O stream não respondeu.'} Tentativa ${attempt} de ${PLAYER_MAX_RETRIES + 1}.`);
+    tvplusTrace(session, 'retry.scheduled', { kind, attempt });
+    const retryGeneration = tvplusSessionSerial;
+    tvplusCancelActiveSession('retry').then(() => {
+      if (tvplusSessionSerial !== retryGeneration) return;
+      session.retryTimer = setTimeout(() => {
+        if (tvplusSessionSerial === retryGeneration) connectStream(session.channel, session.retryCount + 1);
+      }, 1000);
+    });
+    return;
+  }
+  tvplusShowStreamError(session, kind, detail);
+  tvplusCancelActiveSession('final-error');
+}
+
+function tvplusStartSession(channel, retryCount, requestId) {
+  if (requestId !== tvplusSessionSerial) return;
+  const video = $('#video');
+  const message = $('#player-message');
+  const session = { id: requestId, channel, retryCount, trace: [], videoListeners: [], playPromise: null, playPending: false, hls: null, timeout: null, retryTimer: null, cancelled: false, ended: false, mediaRecovered: false };
+  tvplusActiveSession = session;
+  playerRequestId = requestId;
+  const current = () => tvplusActiveSession === session && !session.cancelled && requestId === tvplusSessionSerial;
+  const hasVideo = () => video.videoWidth > 1 && video.videoHeight > 1;
+  const ready = () => { if (!current() || !hasVideo() || session.ended) return; session.ended = true; tvplusClearSessionTimers(session); message.classList.add('hidden'); tvplusTrace(session, 'video.ready', { width: video.videoWidth, height: video.videoHeight }); };
+  const fail = (kind, detail = '') => { if (!current() || session.ended) return; tvplusEndSession(session, kind, detail); };
+  const playOnce = () => {
+    if (!current() || session.playPending || session.ended) return;
+    session.playPending = true;
+    tvplusTrace(session, 'video.play', { stack: new Error().stack });
+    let result;
+    try { result = video.play(); } catch (error) { session.playPending = false; fail(tvplusErrorKind(error), error.message); return; }
+    session.playPromise = Promise.resolve(result);
+    session.playPromise.then(() => tvplusTrace(session, 'play.resolved')).catch((error) => {
+      const kind = session.cancelled ? 'cancelled' : tvplusErrorKind(error);
+      tvplusTrace(session, 'play.rejected', { name: error?.name, message: error?.message, kind, stack: error?.stack });
+      if (kind !== 'cancelled' && kind !== 'autoplay') fail(kind, error?.message || '');
+      else if (kind === 'autoplay') fail(kind, error?.message || '');
+    }).finally(() => { session.playPending = false; });
+  };
+  const listen = (event, handler) => { video.addEventListener(event, handler); session.videoListeners.push([event, handler]); };
+  for (const event of ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'error', 'abort', 'emptied', 'stalled', 'waiting']) {
+    listen(event, () => tvplusTrace(session, `video.${event}`, { readyState: video.readyState, error: video.error?.code || null, width: video.videoWidth, height: video.videoHeight }));
+  }
+  listen('loadedmetadata', () => { if (video.readyState >= 1) playOnce(); });
+  listen('canplay', () => { if (video.readyState >= 3) playOnce(); });
+  video.onplaying = ready;
+  video.onerror = () => { const code = video.error?.code; fail(code === 3 ? 'format' : code === 2 ? 'network' : 'unavailable', video.error?.message || `MediaError ${code || 'desconhecido'}.`); };
+  video.onabort = () => tvplusTrace(session, 'video.abort/callback');
+  message.className = 'player-message';
+  message.innerHTML = '<span class="player-spinner"></span><strong>A ligar ao canal…</strong><small>Uma única sessão está a negociar o stream.</small>';
+  tvplusTrace(session, 'session.start', { retryCount, url: channel.url });
+  session.timeout = setTimeout(() => fail('unavailable', `Timeout após ${PLAYER_TIMEOUT_MS / 1000}s.`), PLAYER_TIMEOUT_MS);
+  if (/\.m3u8/i.test(channel.url) && window.Hls && Hls.isSupported()) {
+    session.hls = new Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 30, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1, fragLoadingMaxRetry: 1 });
+    for (const event of [Hls.Events.MEDIA_ATTACHED, Hls.Events.MANIFEST_LOADING, Hls.Events.MANIFEST_PARSED, Hls.Events.FRAG_LOADING, Hls.Events.FRAG_LOADED, Hls.Events.ERROR]) session.hls.on(event, (_event, data) => tvplusTrace(session, `hls.${event}`, data ? { type: data.type, details: data.details, fatal: data.fatal, level: data.level } : {}));
+    session.hls.on(Hls.Events.MEDIA_ATTACHED, () => { if (current() && session.hls) { tvplusTrace(session, 'hls.loadSource'); session.hls.loadSource(channel.url); } });
+    session.hls.on(Hls.Events.MANIFEST_PARSED, () => playOnce());
+    session.hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (!current() || !data?.fatal) return;
+      const detail = data.details || data.type || 'Erro fatal HLS';
+      if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !session.mediaRecovered) { session.mediaRecovered = true; tvplusTrace(session, 'hls.recoverMediaError', { detail }); session.hls.recoverMediaError(); return; }
+      fail(tvplusErrorKind(null, detail), detail);
+    });
+    tvplusTrace(session, 'hls.attachMedia');
+    session.hls.attachMedia(video);
+    return;
+  }
+  if (/\.m3u8/i.test(channel.url) && video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = channel.url;
+    tvplusTrace(session, 'video.load/native-hls');
+    video.load();
+    return;
+  }
+  if (/\.m3u8/i.test(channel.url)) { fail('format', 'HLS.js não está disponível e o browser não suporta HLS nativo.'); return; }
+  video.src = channel.url;
+  tvplusTrace(session, 'video.load/direct');
+  video.load();
+  playOnce();
+}
+
+function stopActiveStream(reason = 'switch') {
+  tvplusSessionSerial += 1;
+  return tvplusCancelActiveSession(reason);
+}
+
+connectStream = function(channel, retryCount = 0) {
+  const requestId = ++tvplusSessionSerial;
+  tvplusSessionQueue = tvplusSessionQueue.catch(() => {}).then(() => tvplusCancelActiveSession('new-session')).then(() => tvplusStartSession(channel, retryCount, requestId));
+  return tvplusSessionQueue;
+};
+
 async function toggleFullscreen() { const panel = $('#player-panel'); const video = $('#video'); const active = document.fullscreenElement || document.webkitFullscreenElement; try { if (active) { if (document.exitFullscreen) await document.exitFullscreen(); else if (document.webkitExitFullscreen) document.webkitExitFullscreen(); } else if (panel.requestFullscreen) { await panel.requestFullscreen(); } else if (panel.webkitRequestFullscreen) { panel.webkitRequestFullscreen(); } else if (video.webkitRequestFullscreen) { video.webkitRequestFullscreen(); } else { showToast('Ecrã inteiro não é suportado neste browser'); return; } } catch (error) { console.warn('Fullscreen indisponível', error); showToast('Não foi possível abrir o ecrã inteiro'); } }
 function updateFullscreenState() { const button = $('#fullscreen-player'); const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement); button.setAttribute('aria-pressed', String(active)); button.textContent = active ? '× Sair do ecrã inteiro' : '⛶ Ecrã inteiro'; if (active && screen.orientation?.lock) screen.orientation.lock('landscape').catch(() => {}); else if (!active && screen.orientation?.unlock) screen.orientation.unlock(); }
 function stepChannel(direction) { if (!state.channels.length) return; const next = (state.current + direction + state.channels.length) % state.channels.length; openPlayer(state.channels[next].id); }
