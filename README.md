@@ -36,3 +36,5 @@ TVPLUS_AUDIT_CONCURRENCY=20 TVPLUS_AUDIT_TIMEOUT_MS=8000 \
   https://m3uedit.online/get/4829fcd501003241bbeee22f53567bac.m3u \
   /tmp/tvplus-stream-audit.json
 ```
+
+O snapshot completo da última execução, com uma linha por canal, está em [`reports/tvplus-stream-audit-latest.json`](reports/tvplus-stream-audit-latest.json).
