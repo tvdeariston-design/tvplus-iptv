@@ -76,9 +76,10 @@ async function inspectManifest(url, body, contentType) {
       try {
         const response = await fetchWithTimeout(variant.url);
         const variantBody = await response.text();
-        const segments = extractUris(variantBody, variant.url);
+        const variantFinalUrl = response.url || variant.url;
+        const segments = extractUris(variantBody, variantFinalUrl);
         const segmentResult = await testSegment(segments[0]);
-        variantResults.push({ url: variant.url, status: response.status, manifest: response.ok && variantBody.trimStart().startsWith('#EXTM3U') ? 'valid' : 'invalid', segment: segmentResult, codecs: variant.codecs, resolution: variant.resolution });
+        variantResults.push({ url: variant.url, finalUrl: variantFinalUrl, redirected: response.redirected, status: response.status, manifest: response.ok && variantBody.trimStart().startsWith('#EXTM3U') ? 'valid' : 'invalid', segment: segmentResult, codecs: variant.codecs, resolution: variant.resolution });
       } catch (error) {
         variantResults.push({ url: variant.url, status: 0, error: classifyError(error) });
       }
@@ -97,7 +98,7 @@ async function testSegment(url) {
   if (!url) return { status: 0, error: 'no-segment' };
   try {
     const response = await fetchWithTimeout(url, { headers: { Range: 'bytes=0-2047' } });
-    return { status: response.status, contentType: response.headers.get('content-type') || '' };
+    return { status: response.status, finalUrl: response.url || url, redirected: response.redirected, contentType: response.headers.get('content-type') || '' };
   } catch (error) {
     return { status: 0, error: classifyError(error) };
   }
@@ -116,10 +117,12 @@ function classify(result) {
 }
 
 async function auditChannel(channel) {
-  const result = { ...channel, status: 0, contentType: '', manifest: 'not-tested', segment: 'not-tested' };
+  const result = { ...channel, status: 0, contentType: '', finalUrl: '', redirected: false, manifest: 'not-tested', segment: 'not-tested' };
   try {
     const response = await fetchWithTimeout(channel.url);
     result.status = response.status;
+    result.finalUrl = response.url || channel.url;
+    result.redirected = response.redirected;
     result.contentType = response.headers.get('content-type') || '';
     const body = await response.text();
     if (!response.ok) return { ...result, category: classify(result), detail: `HTTP ${response.status}` };
@@ -131,10 +134,11 @@ async function auditChannel(channel) {
       }
       return { ...result, category: 'http-ok-unverified', detail: 'Resposta não identificada como HLS; reprodução não confirmada.' };
     }
-    const manifest = await inspectManifest(channel.url, body, result.contentType);
+    const manifest = await inspectManifest(result.finalUrl, body, result.contentType);
     const codecs = manifest.codecs || [];
     const codecRisk = codecs.some((codec) => /hvc|hev|av01|vp0|theora/i.test(codec));
-    return { ...result, ...manifest, codecRisk, category: classify({ ...result, ...manifest, codecRisk }) };
+    const urlWarning = /\/error\.txt(?:$|[?#])/i.test(channel.url) ? 'URL termina em error.txt, mas a origem devolveu um manifesto HLS válido.' : undefined;
+    return { ...result, ...manifest, codecRisk, ...(urlWarning ? { urlWarning } : {}), category: classify({ ...result, ...manifest, codecRisk }) };
   } catch (error) {
     result.error = classifyError(error);
     result.category = classify(result);
