@@ -25,3 +25,14 @@ No Cloudflare: `Workers & Pages` → `Create application` → `Get started` → 
 - A Function não é um proxy aberto: não aceita URLs externas do utilizador, aplica timeout e valida o formato M3U. Não contorna autenticação, DRM ou bloqueios dos streams.
 - Favoritos e histórico usam apenas `localStorage` do dispositivo.
 - Filmes, séries, anime e infantil não exibem dados inventados. Estão preparados para uma fonte VOD autorizada futura.
+
+## Auditar os streams da playlist
+
+O auditor verifica cada URL, timeout, respostas HTTP, manifestos HLS, variantes e pelo menos um segmento quando disponível. Um resultado `hls-segment-ok` confirma que a origem entregou dados HLS naquele momento; não garante compatibilidade com todos os browsers nem descodificação no Tesla.
+
+```bash
+TVPLUS_AUDIT_CONCURRENCY=20 TVPLUS_AUDIT_TIMEOUT_MS=8000 \
+  node tools/audit-playlist.mjs \
+  https://m3uedit.online/get/4829fcd501003241bbeee22f53567bac.m3u \
+  /tmp/tvplus-stream-audit.json
+```
