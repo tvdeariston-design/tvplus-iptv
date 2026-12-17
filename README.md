@@ -20,8 +20,8 @@ No Cloudflare: `Workers & Pages` → `Create application` → `Get started` → 
 
 ## Notas técnicas
 
-- A playlist live é carregada em tempo real de `https://m3uedit.online/get/4829fcd501003241bbeee22f53567bac.m3u`.
+- A playlist live é carregada em tempo real através de uma Pages Function same-origin, que obtém exclusivamente `https://m3uedit.online/get/4829fcd501003241bbeee22f53567bac.m3u`.
 - HLS é reproduzido via HLS.js em browsers Chromium; formatos nativos continuam a ser tentados quando aplicável.
-- A playlist precisa permitir CORS para ser lida por um website publicado. Se o fornecedor bloquear CORS, o browser mostrará a mensagem de erro da aplicação; não há qualquer tentativa de contornar bloqueios.
+- A Function não é um proxy aberto: não aceita URLs externas do utilizador, aplica timeout e valida o formato M3U. Não contorna autenticação, DRM ou bloqueios dos streams.
 - Favoritos e histórico usam apenas `localStorage` do dispositivo.
 - Filmes, séries, anime e infantil não exibem dados inventados. Estão preparados para uma fonte VOD autorizada futura.
