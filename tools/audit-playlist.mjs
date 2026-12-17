@@ -123,7 +123,14 @@ async function auditChannel(channel) {
     result.contentType = response.headers.get('content-type') || '';
     const body = await response.text();
     if (!response.ok) return { ...result, category: classify(result), detail: `HTTP ${response.status}` };
-    if (!isHls(body, channel.url, result.contentType)) return { ...result, category: 'http-ok-unverified', detail: 'Resposta não identificada como HLS; reprodução não confirmada.' };
+    if (!isHls(body, channel.url, result.contentType)) {
+      const isDash = /\.mpd(?:$|[?#])/i.test(channel.url) || /dash|mpd/i.test(result.contentType) || /<MPD[\s>]/i.test(body);
+      if (isDash) {
+        const drm = /ContentProtection|cenc|widevine|playready/i.test(body);
+        return { ...result, format: 'mpeg-dash', drm, category: drm ? 'dash-drm' : 'dash-unverified', detail: drm ? 'Manifesto MPEG-DASH com proteção CENC/DRM.' : 'Manifesto MPEG-DASH; reprodução não confirmada.' };
+      }
+      return { ...result, category: 'http-ok-unverified', detail: 'Resposta não identificada como HLS; reprodução não confirmada.' };
+    }
     const manifest = await inspectManifest(channel.url, body, result.contentType);
     const codecs = manifest.codecs || [];
     const codecRisk = codecs.some((codec) => /hvc|hev|av01|vp0|theora/i.test(codec));
