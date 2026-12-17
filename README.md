@@ -1,0 +1,27 @@
+# TVPlus — IPTV Player Premium
+
+Aplicação estática em HTML, CSS e JavaScript, pronta para publicação no Cloudflare Pages. A pasta `cloudflare-pages/` é a pasta final de upload: contém apenas os ficheiros necessários para o alojamento.
+
+## Executar localmente
+
+É necessário servir os ficheiros por HTTP (e não abrir `index.html` diretamente):
+
+```bash
+python3 -m http.server 8080
+```
+
+Depois abrir `http://localhost:8080`.
+
+## Publicar gratuitamente no Cloudflare Pages
+
+Para upload direto, comprime o conteúdo de `cloudflare-pages/` num ZIP. O ficheiro `index.html` tem de ficar na raiz do ZIP, e não dentro de outra pasta.
+
+No Cloudflare: `Workers & Pages` → `Create application` → `Get started` → `Drag and drop your files`. Escolhe um nome para o projeto e envia o ZIP. Não é necessário comando de build.
+
+## Notas técnicas
+
+- A playlist live é carregada em tempo real de `https://m3uedit.online/get/4829fcd501003241bbeee22f53567bac.m3u`.
+- HLS é reproduzido via HLS.js em browsers Chromium; formatos nativos continuam a ser tentados quando aplicável.
+- A playlist precisa permitir CORS para ser lida por um website publicado. Se o fornecedor bloquear CORS, o browser mostrará a mensagem de erro da aplicação; não há qualquer tentativa de contornar bloqueios.
+- Favoritos e histórico usam apenas `localStorage` do dispositivo.
+- Filmes, séries, anime e infantil não exibem dados inventados. Estão preparados para uma fonte VOD autorizada futura.

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-PT">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#090a0c" />
+    <meta name="description" content="TVPlus — player IPTV premium para canais em direto." />
+    <title>TVPlus — IPTV Player</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <button class="brand" data-view="home" aria-label="Ir para início">
+          <span class="brand-mark"><span></span><i></i><b></b></span>
+          <span>TV<span class="brand-accent">Plus</span></span>
+        </button>
+        <nav class="main-nav" aria-label="Navegação principal">
+          <button class="nav-item active" data-view="home"><span class="nav-icon">⌂</span>Início</button>
+          <button class="nav-item" data-view="live"><span class="nav-icon live-dot">●</span>TV em direto</button>
+          <button class="nav-item" data-view="movies">Filmes</button>
+          <button class="nav-item" data-view="series">Séries</button>
+          <button class="nav-item" data-view="anime">Animes</button>
+          <button class="nav-item" data-view="kids">Infantil</button>
+          <button class="nav-item" data-view="favorites"><span class="nav-icon">♡</span>Favoritos</button>
+        </nav>
+        <button class="settings-button" data-view="settings" aria-label="Definições">⚙</button>
+      </header>
+
+      <main id="app" tabindex="-1">
+        <section id="home-view" class="view active-view">
+          <div class="hero">
+            <div class="hero-content">
+              <div class="eyebrow"><span class="pulse"></span> EXPERIÊNCIA DE TV EM DIRETO</div>
+              <h1>O melhor da televisão.<br /><em>Num só lugar.</em></h1>
+              <p>Entra no teu universo de canais em direto com uma experiência simples, rápida e feita para grandes e pequenos ecrãs.</p>
+              <div class="hero-actions"><button class="primary-button" data-view="live">Ver TV em direto <span>→</span></button><button class="ghost-button" data-view="favorites">♡ Favoritos</button></div>
+            </div>
+            <div class="hero-art" aria-hidden="true"><div class="art-ring ring-one"></div><div class="art-ring ring-two"></div><div class="art-orb"></div><div class="art-line line-one"></div><div class="art-line line-two"></div></div>
+          </div>
+          <div class="section-heading"><div><span class="eyebrow">A TUA PLAYLIST</span><h2>Continua a ver</h2></div><button class="text-button" data-view="live">Ver todos <span>→</span></button></div>
+          <div id="recent-row" class="channel-row empty-row"><div class="loading-skeleton"></div><div class="loading-skeleton"></div><div class="loading-skeleton"></div></div>
+          <div class="section-heading lower"><div><span class="eyebrow">EXPLORA</span><h2>Escolhe o teu ambiente</h2></div></div>
+          <div class="category-row"><button class="category-tile tile-live" data-view="live"><span>●</span><strong>TV em direto</strong><small>Os teus canais, agora</small><i>→</i></button><button class="category-tile tile-vod" data-view="movies"><span>▣</span><strong>Filmes e séries</strong><small>Catálogo VOD preparado</small><i>→</i></button><button class="category-tile tile-kids" data-view="kids"><span>✦</span><strong>Infantil</strong><small>Espaço para toda a família</small><i>→</i></button></div>
+        </section>
+
+        <section id="live-view" class="view">
+          <div class="page-title"><div><div class="eyebrow"><span class="pulse"></span> FONTE ONLINE</div><h1>TV em direto</h1><p id="playlist-status">A carregar a tua playlist…</p></div><button id="refresh-playlist" class="ghost-button">↻ Atualizar playlist</button></div>
+          <div class="live-layout"><aside class="channel-sidebar"><div class="search-box"><span>⌕</span><input id="channel-search" type="search" placeholder="Procurar canal…" autocomplete="off" /></div><div id="group-filters" class="group-filters"></div></aside><div class="channel-content"><div class="channel-toolbar"><span id="channel-count">A carregar…</span><button id="favorites-filter" class="filter-button">♡ Só favoritos</button></div><div id="channel-grid" class="channel-grid"><div class="empty-state">A preparar os canais…</div></div></div></div>
+        </section>
+
+        <section id="movies-view" class="view"><div class="empty-page"><div class="empty-icon">▣</div><div class="eyebrow">CATÁLOGO VOD</div><h1>Filmes, quando quiseres.</h1><p>A TVPlus está pronta para receber uma fonte VOD autorizada. Liga uma playlist M3U ou API nas definições para começar a mostrar capas, géneros e informação real.</p><button class="primary-button" data-view="settings">Abrir definições <span>→</span></button></div></section>
+        <section id="series-view" class="view"><div class="empty-page"><div class="empty-icon">▤</div><div class="eyebrow">CATÁLOGO VOD</div><h1>As tuas séries.</h1><p>Esta área suporta temporadas e episódios assim que uma fonte VOD autorizada fornecer esses dados.</p><button class="primary-button" data-view="settings">Configurar fonte VOD <span>→</span></button></div></section>
+        <section id="anime-view" class="view"><div class="empty-page"><div class="empty-icon">✦</div><div class="eyebrow">CATÁLOGO VOD</div><h1>Anime sem limites.</h1><p>Catálogo preparado para receber conteúdo real a partir da tua fonte autorizada.</p><button class="primary-button" data-view="settings">Configurar fonte VOD <span>→</span></button></div></section>
+        <section id="kids-view" class="view"><div class="empty-page"><div class="empty-icon">✿</div><div class="eyebrow">CATÁLOGO VOD</div><h1>Um espaço para os mais pequenos.</h1><p>Quando adicionares uma fonte VOD autorizada, esta secção organizará o conteúdo infantil automaticamente.</p><button class="primary-button" data-view="settings">Configurar fonte VOD <span>→</span></button></div></section>
+        <section id="favorites-view" class="view"><div class="page-title"><div><div class="eyebrow">A TUA COLEÇÃO</div><h1>Favoritos</h1><p>Os canais que guardaste para encontrar mais depressa.</p></div></div><div id="favorites-grid" class="channel-grid favorite-page-grid"><div class="empty-state">Ainda não tens favoritos. Usa o ♡ num canal para o guardar aqui.</div></div></section>
+        <section id="settings-view" class="view"><div class="page-title"><div><div class="eyebrow">PERSONALIZAÇÃO</div><h1>Definições</h1><p>Controla a fonte e o comportamento da tua experiência TVPlus.</p></div></div><div class="settings-card"><div class="setting-row"><div><strong>Fonte de TV em direto</strong><small>Playlist M3U atualmente ligada à TVPlus</small></div><code>m3uedit.online / playlist.m3u</code></div><div class="setting-row"><div><strong>Fonte VOD</strong><small>Preparada para M3U ou API compatível (sem fonte configurada)</small></div><span class="status-pill">Não configurada</span></div><div class="setting-row"><div><strong>Dados locais</strong><small>Favoritos e histórico ficam guardados neste dispositivo.</small></div><button id="clear-data" class="danger-button">Limpar dados</button></div></div></section>
+      </main>
+    </div>
+
+    <div id="player-modal" class="player-modal" aria-hidden="true"><div class="player-backdrop"></div><div class="player-panel"><div class="player-top"><button id="close-player" class="round-button" aria-label="Voltar">←</button><div><span class="eyebrow">A REPRODUZIR AGORA</span><h2 id="player-title">—</h2></div><button id="player-favorite" class="round-button" aria-label="Adicionar aos favoritos">♡</button></div><div class="video-wrap"><video id="video" controls playsinline></video><div id="player-message" class="player-message"><span class="player-spinner"></span><strong>A ligar ao canal…</strong><small>Se demorar, tenta novamente.</small></div></div><div class="player-bottom"><button id="prev-channel" class="player-control">← Anterior</button><span id="player-group">—</span><button id="next-channel" class="player-control">Seguinte →</button></div></div></div>
+    <div id="toast" class="toast" role="status"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
